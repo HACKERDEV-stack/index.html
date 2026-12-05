@@ -205,8 +205,9 @@ public final class AnimeFruitModule implements Listener {
                 shadow.setCustomName("Shadow Soldier");
                 shadow.setCustomNameVisible(true);
                 shadow.setLimitedLifetime(true);
-                shadow.setLife ticks(200);
-                shadow.setTarget(player.getTargetEntity(20));
+                shadow.setLimitedLifeTicks(200);
+                nearby(player, 16).stream().findFirst().ifPresent(shadow::setTarget);
+                
                 world.spawnParticle(Particle.PORTAL, location, 70, 2, 1, 2, 0.2);
             }
             case "gojo" -> {
