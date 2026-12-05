@@ -13,6 +13,14 @@ commands:
     description: Gives a custom weapon
     usage: /giveweapon <weapon-id> [player]
     permission: animefruitweapons.give
+  fruit:
+    description: Opens the Anime Fruit character menu
+    usage: /fruit
+    permission: animefruitweapons.use
+  givefruit:
+    description: Gives an Anime Fruit to a player
+    usage: /givefruit <character> [player]
+    permission: animefruitweapons.give
 permissions:
   animefruitweapons.use:
     default: true
