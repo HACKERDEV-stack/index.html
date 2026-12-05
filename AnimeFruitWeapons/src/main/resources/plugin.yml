@@ -1,0 +1,20 @@
+name: AnimeFruitWeapons
+version: 0.1.0-dev
+main: com.cyanduo.animefruitweapons.AnimeFruitWeapons
+api-version: '26.2'
+author: CyanDuo
+description: Vanilla-texture anime weapons foundation for Paper 26.2
+commands:
+  weapons:
+    description: Opens the AnimeFruitWeapons menu
+    usage: /weapons
+    permission: animefruitweapons.use
+  giveweapon:
+    description: Gives a custom weapon
+    usage: /giveweapon <weapon-id> [player]
+    permission: animefruitweapons.give
+permissions:
+  animefruitweapons.use:
+    default: true
+  animefruitweapons.give:
+    default: op
