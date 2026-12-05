@@ -9,14 +9,18 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -35,11 +39,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     private NamespacedKey weaponIdKey;
     private final Map<String, Weapon> weapons = new java.util.LinkedHashMap<>();
     private final Map<String, Long> cooldowns = new HashMap<>();
+    private final Set<UUID> activeFlight = new HashSet<>();
+    private final Set<UUID> fallProtection = new HashSet<>();
     private record Weapon(String id, String name, Material material, String description) {}
 
     @Override
@@ -108,6 +116,10 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
         String id = heldWeapon(player);
         if (id == null || id.equals("bloodmoon_vampire_dagger") || id.equals("celestial_phantom_bow")) return;
         event.setCancelled(true);
+        if (player.isSneaking()) {
+            activateFlight(player);
+            return;
+        }
         long now = System.currentTimeMillis();
         long readyAt = cooldowns.getOrDefault(player.getUniqueId() + ":" + id, 0L);
         if (now < readyAt) {
@@ -191,6 +203,93 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
             }
         }
         player.sendActionBar(Component.text(ChatColor.AQUA + "Ability used! " + ChatColor.GRAY + "Cooldown started."));
+    }
+
+
+    private void activateFlight(Player player) {
+        UUID uuid = player.getUniqueId();
+        if (player.getGameMode() == org.bukkit.GameMode.CREATIVE || player.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
+            player.sendActionBar(Component.text(ChatColor.YELLOW + "Flight is already available in this game mode."));
+            return;
+        }
+        String key = uuid + ":flight";
+        long now = System.currentTimeMillis();
+        long readyAt = cooldowns.getOrDefault(key, 0L);
+        if (now < readyAt) {
+            player.sendActionBar(Component.text(ChatColor.RED + "Flight cooldown: " + ((readyAt - now + 999) / 1000) + "s"));
+            return;
+        }
+        if (activeFlight.contains(uuid)) return;
+        cooldowns.put(key, now + 35000L);
+        activeFlight.add(uuid);
+        fallProtection.add(uuid);
+        player.setAllowFlight(true);
+        player.setFlying(true);
+        player.setFlySpeed(0.08f);
+        player.getWorld().spawnParticle(Particle.END_ROD, player.getLocation().add(0, 1, 0), 35, 0.5, 0.7, 0.5, 0.08);
+        player.playSound(player.getLocation(), Sound.ITEM_ELYTRA_FLYING, 1.0f, 1.2f);
+        player.sendActionBar(Component.text(ChatColor.AQUA + "FLIGHT ACTIVATED " + ChatColor.GRAY + "(6 seconds)"));
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!player.isOnline()) {
+                activeFlight.remove(uuid);
+                return;
+            }
+            activeFlight.remove(uuid);
+            player.setFlying(false);
+            if (player.getGameMode() != org.bukkit.GameMode.CREATIVE && player.getGameMode() != org.bukkit.GameMode.SPECTATOR) {
+                player.setAllowFlight(false);
+            }
+            player.sendActionBar(Component.text(ChatColor.YELLOW + "Flight ended. Fall protection lasts until you land."));
+            if (player.isOnGround()) fallProtection.remove(uuid);
+        }, 120L);
+    }
+
+    @EventHandler
+    public void onFallDamage(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (event.getCause() == EntityDamageEvent.DamageCause.FALL && fallProtection.contains(player.getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onFlightLanding(PlayerMoveEvent event) {
+        Player player = event.getPlayer();
+        UUID uuid = player.getUniqueId();
+        if (!fallProtection.contains(uuid) || activeFlight.contains(uuid)) return;
+        if (player.isOnGround()) {
+            fallProtection.remove(uuid);
+            player.sendActionBar(Component.text(ChatColor.GREEN + "Landing safe. Fall protection ended."));
+        }
+    }
+
+    @EventHandler
+    public void onUltimateKillLootVacuum(EntityDeathEvent event) {
+        Player killer = event.getEntity().getKiller();
+        if (killer == null || !"omega_tapro_god_harpoon".equals(heldWeapon(killer))) return;
+        Location deathLocation = event.getEntity().getLocation();
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!killer.isOnline()) return;
+            int collected = 0;
+            for (org.bukkit.entity.Entity nearby : deathLocation.getWorld().getNearbyEntities(deathLocation, 24, 24, 24)) {
+                if (!(nearby instanceof Item dropped)) continue;
+                ItemStack stack = dropped.getItemStack().clone();
+                Map<Integer, ItemStack> leftovers = killer.getInventory().addItem(stack);
+                int leftoverAmount = leftovers.values().stream().mapToInt(ItemStack::getAmount).sum();
+                collected += stack.getAmount() - leftoverAmount;
+                if (leftoverAmount == 0) {
+                    dropped.remove();
+                } else {
+                    dropped.getItemStack().setAmount(leftoverAmount);
+                    dropped.teleport(killer.getLocation());
+                }
+            }
+            if (collected > 0) {
+                killer.sendActionBar(Component.text(ChatColor.GOLD + "TAPRO LOOT VACUUM: +" + collected + " items"));
+                killer.getWorld().spawnParticle(Particle.PORTAL, killer.getLocation().add(0, 1, 0), 45, 0.7, 0.7, 0.7, 0.2);
+                killer.playSound(killer.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.4f);
+            }
+        }, 1L);
     }
 
     @EventHandler
