@@ -48,6 +48,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     private final Map<String, Long> cooldowns = new HashMap<>();
     private final Set<UUID> activeFlight = new HashSet<>();
     private final Set<UUID> fallProtection = new HashSet<>();
+    private final Map<UUID, Integer> abilityCycles = new HashMap<>();
     private record Weapon(String id, String name, Material material, String description) {}
 
     @Override
@@ -141,16 +142,24 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                 .filter(entity -> entity != player)
                 .toList();
 
+        int phase = abilityCycles.merge(player.getUniqueId(), 1, Integer::sum) - 1;
         switch (id) {
             case "iron_harpoon" -> {
-                for (LivingEntity target : targets) {
-                    Vector pull = player.getLocation().toVector().subtract(target.getLocation().toVector()).normalize().multiply(1.35);
-                    pull.setY(0.35);
-                    target.setVelocity(pull);
+                if (phase % 2 == 0) {
+                    for (LivingEntity target : targets) { Vector pull = player.getLocation().toVector().subtract(target.getLocation().toVector()).normalize().multiply(1.5); pull.setY(0.4); target.setVelocity(pull); target.damage(4, player); }
+                } else {
+                    for (LivingEntity target : targets) target.setHealth(Math.min(6.0, target.getHealth()));
+                    player.getWorld().spawnParticle(Particle.BEACON, center.clone().add(0, 12, 0), 80, 3, 6, 3, 0.1);
                 }
-                player.getWorld().spawnParticle(Particle.CRIT, center.add(center.getDirection().multiply(2)), 35, 0.7, 0.7, 0.7, 0.15);
+                player.getWorld().spawnParticle(Particle.CRIT, center.clone().add(center.getDirection().multiply(2)), 35, 0.7, 0.7, 0.7, 0.15);
             }
-            case "titan_harpoon", "earthshaker_titan_gauntlet" -> {
+            case "titan_harpoon" -> {
+                if (phase % 3 == 0) { for (LivingEntity target : targets) { Vector pull = player.getLocation().toVector().subtract(target.getLocation().toVector()).normalize().multiply(2.4); pull.setY(0.6); target.setVelocity(pull); } }
+                else if (phase % 3 == 1) { for (LivingEntity target : targets) target.damage(8, player); player.getWorld().spawnParticle(Particle.CRIT, center, 100, 5, 2, 5, 0.2); }
+                else { for (LivingEntity target : targets) { target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 10)); target.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 100, 128)); } }
+                player.getWorld().spawnParticle(Particle.CRIT, center, 60, 3, 1, 3, 0.2);
+            }
+            case "earthshaker_titan_gauntlet" -> {
                 for (LivingEntity target : targets) {
                     target.damage(id.equals("titan_harpoon") ? 7 : 9, player);
                     Vector push = target.getLocation().toVector().subtract(player.getLocation().toVector()).normalize().multiply(1.25);
@@ -161,6 +170,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                 player.getWorld().playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.2f, 0.8f);
             }
             case "abyssal_void_scythe" -> {
+                if (phase % 2 == 1 && !targets.isEmpty()) { LivingEntity t = targets.get(0); player.teleport(t.getLocation().add(t.getLocation().getDirection().multiply(-1))); t.damage(16, player); }
                 for (LivingEntity target : targets) {
                     target.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 80, 1));
                     target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 100, 1));
@@ -168,6 +178,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                 player.getWorld().spawnParticle(Particle.PORTAL, center, 90, 3, 1, 3, 0.5);
             }
             case "solar_flare_greatsword" -> {
+                if (phase % 2 == 0) { for (LivingEntity target : targets) target.damage(10, player); player.getWorld().spawnParticle(Particle.FLAME, center.clone().add(center.getDirection().multiply(8)), 100, 2, 2, 2, 0.1); }
                 for (LivingEntity target : targets) {
                     target.setFireTicks(100);
                     target.damage(5, player);
@@ -176,6 +187,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                 player.getWorld().playSound(center, Sound.ITEM_FIRECHARGE_USE, 1, 0.7f);
             }
             case "stormbringer_warhammer" -> {
+                if (phase % 2 == 1) { for (LivingEntity target : targets) target.setVelocity(new Vector(0, 2.2, 0)); }
                 for (LivingEntity target : targets) {
                     target.getWorld().strikeLightningEffect(target.getLocation());
                     target.damage(6, player);
@@ -183,6 +195,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                 player.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, center, 65, 3, 1.5, 3, 0.2);
             }
             case "frostborn_frostblade" -> {
+                if (phase % 2 == 1) for (LivingEntity target : targets) target.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 100, 128));
                 for (LivingEntity target : targets) {
                     target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 4));
                     target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 80, 0));
@@ -190,7 +203,10 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                 player.getWorld().spawnParticle(Particle.SNOWFLAKE, center, 100, 3, 1, 3, 0.1);
                 player.getWorld().playSound(center, Sound.BLOCK_GLASS_BREAK, 1, 0.7f);
             }
+            case "bloodmoon_vampire_dagger" -> { for (LivingEntity target : targets) target.damage(8, player); player.setHealth(Math.min(player.getMaxHealth(), player.getHealth() + 6)); }
+            case "celestial_phantom_bow" -> { player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 60, 0)); player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 60, 4)); }
             case "omega_god_harpoon", "omega_tapro_god_harpoon" -> {
+                player.setAllowFlight(true); player.setFlying(true);
                 double damage = id.equals("omega_tapro_god_harpoon") ? 14 : 10;
                 for (LivingEntity target : targets) {
                     target.damage(damage, player);
