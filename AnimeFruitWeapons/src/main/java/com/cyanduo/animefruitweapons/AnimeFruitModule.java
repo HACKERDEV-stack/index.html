@@ -205,7 +205,7 @@ public final class AnimeFruitModule implements Listener {
                 shadow.setCustomName("Shadow Soldier");
                 shadow.setCustomNameVisible(true);
                 shadow.setLimitedLifetime(true);
-                shadow.setLimitedLifeTicks(200);
+                Bukkit.getScheduler().runTaskLater(plugin, shadow::remove, 200L);
                 nearby(player, 16).stream().findFirst().ifPresent(shadow::setTarget);
                 
                 world.spawnParticle(Particle.PORTAL, location, 70, 2, 1, 2, 0.2);
