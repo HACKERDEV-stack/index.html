@@ -53,6 +53,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         weaponIdKey = new NamespacedKey(this, "weapon_id");
+        new AnimeFruitModule(this);
         registerWeapons();
         getServer().getPluginManager().registerEvents(this, this);
         if (getCommand("weapons") != null) getCommand("weapons").setExecutor((sender, command, label, args) -> {
