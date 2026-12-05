@@ -273,11 +273,32 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     public void onFlightLanding(PlayerMoveEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
-        if (!fallProtection.contains(uuid) || activeFlight.contains(uuid)) return;
         if (player.isOnGround()) {
-            fallProtection.remove(uuid);
-            player.sendActionBar(Component.text(ChatColor.GREEN + "Landing safe. Fall protection ended."));
+            wasGrounded.add(uuid);
+            if (fallProtection.remove(uuid) && !activeFlight.contains(uuid))
+                player.sendActionBar(Component.text(ChatColor.GREEN + "Landing safe. Fall protection ended."));
+            return;
         }
+        if (wasGrounded.remove(uuid)) {
+            long now = System.currentTimeMillis();
+            long previous = lastJump.getOrDefault(uuid, 0L);
+            int count = now - previous > 1600L ? 1 : jumpCounts.getOrDefault(uuid, 0) + 1;
+            jumpCounts.put(uuid, count);
+            lastJump.put(uuid, now);
+            if (count >= 3) {
+                jumpCounts.put(uuid, 0);
+                String id = heldWeapon(player);
+                if (id != null && (id.equals("iron_harpoon") || id.equals("titan_harpoon") || id.equals("omega_god_harpoon"))) {
+                    long ready = cooldowns.getOrDefault(uuid + ":ultimate:" + id, 0L);
+                    if (now >= ready) {
+                        long seconds = id.equals("iron_harpoon") ? 25L : id.equals("titan_harpoon") ? 10L : 8L;
+                        cooldowns.put(uuid + ":ultimate:" + id, now + seconds * 1000L);
+                        activateUltimate(player, id);
+                    } else player.sendActionBar(Component.text(ChatColor.RED + "Ultimate cooldown: " + ((ready-now+999)/1000) + "s"));
+                }
+            }
+        }
+        if (!fallProtection.contains(uuid) || activeFlight.contains(uuid)) return;
     }
 
     @EventHandler
@@ -312,8 +333,9 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     @EventHandler
     public void onVampireHit(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player player)) return;
-        if (!"bloodmoon_vampire_dagger".equals(heldWeapon(player))) return;
-        double newHealth = Math.min(player.getMaxHealth(), player.getHealth() + Math.max(1.0, event.getFinalDamage() * 0.2));
+        String held = heldWeapon(player);
+        if (!"bloodmoon_vampire_dagger".equals(held) && !"omega_god_harpoon".equals(held) && !"omega_tapro_god_harpoon".equals(held)) return;
+        double newHealth = Math.min(player.getMaxHealth(), player.getHealth() + Math.max(1.0, event.getFinalDamage() * (held.startsWith("omega_") ? 0.5 : 0.5)));
         player.setHealth(newHealth);
         player.getWorld().spawnParticle(Particle.DAMAGE_INDICATOR, player.getLocation().add(0, 1, 0), 8, 0.3, 0.4, 0.3, 0.1);
     }
