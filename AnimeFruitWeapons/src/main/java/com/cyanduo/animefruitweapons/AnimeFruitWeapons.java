@@ -3,13 +3,21 @@ package com.cyanduo.animefruitweapons;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
@@ -17,17 +25,21 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.LinkedHashMap;
+import java.util.UUID;
 
 public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     private NamespacedKey weaponIdKey;
-    private final Map<String, Weapon> weapons = new LinkedHashMap<>();
-
+    private final Map<String, Weapon> weapons = new java.util.LinkedHashMap<>();
+    private final Map<String, Long> cooldowns = new HashMap<>();
     private record Weapon(String id, String name, Material material, String description) {}
 
     @Override
@@ -48,17 +60,17 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     }
 
     private void registerWeapons() {
-        add("iron_harpoon", "Iron Harpoon", Material.NETHERITE_SWORD, "A reliable harpoon for pulling foes closer.");
-        add("titan_harpoon", "Titan Harpoon", Material.NETHERITE_AXE, "A heavy harpoon forged for titan strength.");
-        add("abyssal_void_scythe", "Abyssal Void Scythe", Material.NETHERITE_HOE, "A scythe touched by the endless void.");
-        add("solar_flare_greatsword", "Solar Flare Greatsword", Material.NETHERITE_SWORD, "A greatsword burning with solar force.");
-        add("stormbringer_warhammer", "Stormbringer Warhammer", Material.NETHERITE_AXE, "A warhammer carrying the storm.");
-        add("frostborn_frostblade", "Frostborn Frostblade", Material.NETHERITE_SWORD, "A blade cold enough to freeze the brave.");
-        add("bloodmoon_vampire_dagger", "Bloodmoon Vampire Dagger", Material.NETHERITE_SWORD, "A dagger empowered by the blood moon.");
-        add("celestial_phantom_bow", "Celestial Phantom Bow", Material.BOW, "A phantom bow with supernatural arrows.");
-        add("earthshaker_titan_gauntlet", "Earthshaker Titan Gauntlet", Material.NETHERITE_PICKAXE, "A titan's fist that shakes the earth.");
-        add("omega_god_harpoon", "Omega God-Harpoon", Material.MACE, "An ancient harpoon carrying omega power.");
-        add("omega_tapro_god_harpoon", "Omega Tapro God-Harpoon", Material.MACE, "The ultimate Tapro harpoon.");
+        add("iron_harpoon", "Iron Harpoon", Material.NETHERITE_SWORD, "Right-click: pull nearby enemies toward you.");
+        add("titan_harpoon", "Titan Harpoon", Material.NETHERITE_AXE, "Right-click: unleash a powerful ground slam.");
+        add("abyssal_void_scythe", "Abyssal Void Scythe", Material.NETHERITE_HOE, "Right-click: weaken enemies in the void.");
+        add("solar_flare_greatsword", "Solar Flare Greatsword", Material.NETHERITE_SWORD, "Right-click: burst into solar flames.");
+        add("stormbringer_warhammer", "Stormbringer Warhammer", Material.NETHERITE_AXE, "Right-click: call lightning around you.");
+        add("frostborn_frostblade", "Frostborn Frostblade", Material.NETHERITE_SWORD, "Right-click: freeze nearby enemies.");
+        add("bloodmoon_vampire_dagger", "Bloodmoon Vampire Dagger", Material.NETHERITE_SWORD, "Passive: restore health when you hit enemies.");
+        add("celestial_phantom_bow", "Celestial Phantom Bow", Material.BOW, "Arrows reveal and hinder their targets.");
+        add("earthshaker_titan_gauntlet", "Earthshaker Titan Gauntlet", Material.NETHERITE_PICKAXE, "Right-click: shake the ground around you.");
+        add("omega_god_harpoon", "Omega God-Harpoon", Material.MACE, "Right-click: unleash an omega shockwave.");
+        add("omega_tapro_god_harpoon", "Omega Tapro God-Harpoon", Material.MACE, "Right-click: unleash the ultimate Tapro shockwave.");
     }
 
     private void add(String id, String name, Material material, String description) {
@@ -82,6 +94,125 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
         return item;
     }
 
+    private String heldWeapon(Player player) {
+        ItemStack item = player.getInventory().getItemInMainHand();
+        if (item.getType().isAir() || !item.hasItemMeta()) return null;
+        return item.getItemMeta().getPersistentDataContainer().get(weaponIdKey, PersistentDataType.STRING);
+    }
+
+    @EventHandler
+    public void onWeaponAbility(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Player player = event.getPlayer();
+        String id = heldWeapon(player);
+        if (id == null || id.equals("bloodmoon_vampire_dagger") || id.equals("celestial_phantom_bow")) return;
+        event.setCancelled(true);
+        long now = System.currentTimeMillis();
+        long readyAt = cooldowns.getOrDefault(player.getUniqueId() + ":" + id, 0L);
+        if (now < readyAt) {
+            player.sendActionBar(Component.text(ChatColor.RED + "Ability cooldown: " + ((readyAt - now + 999) / 1000) + "s"));
+            return;
+        }
+        int seconds = id.equals("omega_tapro_god_harpoon") ? 25 : id.equals("omega_god_harpoon") ? 18 : 12;
+        cooldowns.put(player.getUniqueId() + ":" + id, now + seconds * 1000L);
+        activateAbility(player, id);
+    }
+
+    private void activateAbility(Player player, String id) {
+        Location center = player.getLocation();
+        double radius = id.equals("omega_tapro_god_harpoon") ? 12 : id.equals("omega_god_harpoon") ? 9 : 7;
+        List<LivingEntity> targets = player.getNearbyEntities(radius, radius, radius).stream()
+                .filter(entity -> entity instanceof LivingEntity)
+                .map(entity -> (LivingEntity) entity)
+                .filter(entity -> entity != player)
+                .toList();
+
+        switch (id) {
+            case "iron_harpoon" -> {
+                for (LivingEntity target : targets) {
+                    Vector pull = player.getLocation().toVector().subtract(target.getLocation().toVector()).normalize().multiply(1.35);
+                    pull.setY(0.35);
+                    target.setVelocity(pull);
+                }
+                player.getWorld().spawnParticle(Particle.CRIT, center.add(center.getDirection().multiply(2)), 35, 0.7, 0.7, 0.7, 0.15);
+            }
+            case "titan_harpoon", "earthshaker_titan_gauntlet" -> {
+                for (LivingEntity target : targets) {
+                    target.damage(id.equals("titan_harpoon") ? 7 : 9, player);
+                    Vector push = target.getLocation().toVector().subtract(player.getLocation().toVector()).normalize().multiply(1.25);
+                    push.setY(0.65);
+                    target.setVelocity(push);
+                }
+                player.getWorld().spawnParticle(Particle.EXPLOSION, center, 2);
+                player.getWorld().playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.2f, 0.8f);
+            }
+            case "abyssal_void_scythe" -> {
+                for (LivingEntity target : targets) {
+                    target.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 80, 1));
+                    target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 100, 1));
+                }
+                player.getWorld().spawnParticle(Particle.PORTAL, center, 90, 3, 1, 3, 0.5);
+            }
+            case "solar_flare_greatsword" -> {
+                for (LivingEntity target : targets) {
+                    target.setFireTicks(100);
+                    target.damage(5, player);
+                }
+                player.getWorld().spawnParticle(Particle.FLAME, center, 100, 3, 1, 3, 0.08);
+                player.getWorld().playSound(center, Sound.ITEM_FIRECHARGE_USE, 1, 0.7f);
+            }
+            case "stormbringer_warhammer" -> {
+                for (LivingEntity target : targets) {
+                    target.getWorld().strikeLightningEffect(target.getLocation());
+                    target.damage(6, player);
+                }
+                player.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, center, 65, 3, 1.5, 3, 0.2);
+            }
+            case "frostborn_frostblade" -> {
+                for (LivingEntity target : targets) {
+                    target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 4));
+                    target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 80, 0));
+                }
+                player.getWorld().spawnParticle(Particle.SNOWFLAKE, center, 100, 3, 1, 3, 0.1);
+                player.getWorld().playSound(center, Sound.BLOCK_GLASS_BREAK, 1, 0.7f);
+            }
+            case "omega_god_harpoon", "omega_tapro_god_harpoon" -> {
+                double damage = id.equals("omega_tapro_god_harpoon") ? 14 : 10;
+                for (LivingEntity target : targets) {
+                    target.damage(damage, player);
+                    Vector launch = target.getLocation().toVector().subtract(player.getLocation().toVector()).normalize().multiply(1.6);
+                    launch.setY(1.0);
+                    target.setVelocity(launch);
+                    target.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 100, 0));
+                }
+                player.getWorld().spawnParticle(Particle.END_ROD, center, 120, radius / 2, 1.5, radius / 2, 0.15);
+                player.getWorld().playSound(center, Sound.ENTITY_WARDEN_SONIC_BOOM, 1, 0.8f);
+            }
+        }
+        player.sendActionBar(Component.text(ChatColor.AQUA + "Ability used! " + ChatColor.GRAY + "Cooldown started."));
+    }
+
+    @EventHandler
+    public void onVampireHit(EntityDamageByEntityEvent event) {
+        if (!(event.getDamager() instanceof Player player)) return;
+        if (!"bloodmoon_vampire_dagger".equals(heldWeapon(player))) return;
+        double newHealth = Math.min(player.getMaxHealth(), player.getHealth() + Math.max(1.0, event.getFinalDamage() * 0.2));
+        player.setHealth(newHealth);
+        player.getWorld().spawnParticle(Particle.DAMAGE_INDICATOR, player.getLocation().add(0, 1, 0), 8, 0.3, 0.4, 0.3, 0.1);
+    }
+
+    @EventHandler
+    public void onPhantomArrowHit(ProjectileHitEvent event) {
+        if (!(event.getEntity().getShooter() instanceof Player player)) return;
+        if (!"celestial_phantom_bow".equals(heldWeapon(player))) return;
+        if (event.getHitEntity() instanceof LivingEntity target) {
+            target.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 100, 0));
+            target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1));
+            target.getWorld().spawnParticle(Particle.END_ROD, target.getLocation().add(0, 1, 0), 18, 0.4, 0.5, 0.4, 0.05);
+        }
+    }
+
     private void openWeaponsMenu(Player player) {
         WeaponsMenuHolder holder = new WeaponsMenuHolder();
         Inventory menu = Bukkit.createInventory(holder, 27, Component.text("Anime Fruit Weapons"));
@@ -95,7 +226,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     }
 
     @EventHandler
-    public void onWeaponsMenuClick(InventoryClickEvent event) {
+    public void onWeaponsMenuClick(org.bukkit.event.inventory.InventoryClickEvent event) {
         if (!(event.getView().getTopInventory().getHolder() instanceof WeaponsMenuHolder)) return;
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
@@ -134,7 +265,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
         }
         ItemStack item = createWeapon(args[0]);
         if (item == null) {
-            sender.sendMessage(ChatColor.RED + "Unknown weapon ID. Use /giveweapon to see the IDs.");
+            sender.sendMessage(ChatColor.RED + "Unknown weapon ID.");
             return true;
         }
         Map<Integer, ItemStack> leftovers = target.getInventory().addItem(item);
