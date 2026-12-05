@@ -49,6 +49,9 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     private final Set<UUID> activeFlight = new HashSet<>();
     private final Set<UUID> fallProtection = new HashSet<>();
     private final Map<UUID, Integer> abilityCycles = new HashMap<>();
+    private final Set<UUID> wasGrounded = new HashSet<>();
+    private final Map<UUID, Long> lastJump = new HashMap<>();
+    private final Map<UUID, Integer> jumpCounts = new HashMap<>();
     private record Weapon(String id, String name, Material material, String description) {}
 
     @Override
@@ -149,7 +152,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                     for (LivingEntity target : targets) { Vector pull = player.getLocation().toVector().subtract(target.getLocation().toVector()).normalize().multiply(1.5); pull.setY(0.4); target.setVelocity(pull); target.damage(4, player); }
                 } else {
                     for (LivingEntity target : targets) target.setHealth(Math.min(6.0, target.getHealth()));
-                    player.getWorld().spawnParticle(Particle.BEACON, center.clone().add(0, 12, 0), 80, 3, 6, 3, 0.1);
+                    player.getWorld().spawnParticle(Particle.END_ROD, center.clone().add(0, 12, 0), 80, 3, 6, 3, 0.1);
                 }
                 player.getWorld().spawnParticle(Particle.CRIT, center.clone().add(center.getDirection().multiply(2)), 35, 0.7, 0.7, 0.7, 0.15);
             }
@@ -299,6 +302,30 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
             }
         }
         if (!fallProtection.contains(uuid) || activeFlight.contains(uuid)) return;
+    }
+
+    private void activateUltimate(Player player, String id) {
+        double radius = id.equals("iron_harpoon") ? 4.5 : id.equals("titan_harpoon") ? 25 : 50;
+        Location center = player.getLocation();
+        List<LivingEntity> targets = player.getNearbyEntities(radius, radius, radius).stream()
+                .filter(e -> e instanceof LivingEntity && e != player)
+                .map(e -> (LivingEntity)e).toList();
+        for (LivingEntity target : targets) {
+            if (id.equals("iron_harpoon")) {
+                target.setHealth(Math.min(6.0, target.getHealth()));
+                target.damage(1000.0, player);
+            } else if (id.equals("titan_harpoon")) {
+                target.damage(1000.0, player);
+            } else {
+                Vector pull = center.toVector().subtract(target.getLocation().toVector()).normalize().multiply(2.5);
+                target.setVelocity(pull);
+                target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 10));
+                target.damage(1000.0, player);
+            }
+        }
+        player.getWorld().spawnParticle(Particle.END_ROD, center, 180, radius/3, 4, radius/3, 0.2);
+        player.getWorld().playSound(center, Sound.ENTITY_WARDEN_SONIC_BOOM, 2f, 0.55f);
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "ULTIMATE ACTIVATED!");
     }
 
     @EventHandler
