@@ -325,6 +325,16 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                 Vector pull = center.toVector().subtract(target.getLocation().toVector()).normalize().multiply(2.5);
                 target.setVelocity(pull);
                 target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 10));
+                if (target instanceof Player victim) {
+                    victim.setHealth(Math.min(2.0, victim.getHealth()));
+                    victim.getInventory().remove(Material.TOTEM_OF_UNDYING);
+                    if (victim.getInventory().getItemInOffHand().getType() == Material.TOTEM_OF_UNDYING)
+                        victim.getInventory().setItemInOffHand(new ItemStack(Material.AIR));
+                    if (victim.getInventory().getItemInMainHand().getType() == Material.TOTEM_OF_UNDYING)
+                        victim.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+                }
+                target.getWorld().spawnParticle(Particle.CRIMSON_SPORE,target.getLocation().add(0,1,0),45,.5,1,.5,.04);
+                target.getWorld().spawnParticle(Particle.END_ROD,target.getLocation().add(0,18,0),70,.8,5,.8,.12);
                 target.damage(1000.0, player);
             }
         }
