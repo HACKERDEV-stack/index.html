@@ -49,6 +49,9 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     private final Set<UUID> activeFlight = new HashSet<>();
     private final Set<UUID> fallProtection = new HashSet<>();
     private final Map<String, Integer> abilityCycles = new HashMap<>();
+    private final Set<UUID> activeUltimates = new HashSet<>();
+    private final Map<UUID, List<ItemStack>> ultimateDrops = new HashMap<>();
+    private final Set<UUID> pendingIronBeam = new HashSet<>();
     private final Set<UUID> wasGrounded = new HashSet<>();
     private final Map<UUID, Long> lastJump = new HashMap<>();
     private final Map<UUID, Integer> jumpCounts = new HashMap<>();
@@ -290,14 +293,33 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     private void activateUltimate(Player player, String id) {
         double radius = id.equals("iron_harpoon") ? 4.5 : id.equals("titan_harpoon") ? 25 : 50;
         Location center = player.getLocation();
-        List<LivingEntity> targets = player.getNearbyEntities(radius, radius, radius).stream()
+        if (id.equals("iron_harpoon")) {
+            for (LivingEntity target : player.getNearbyEntities(radius,radius,radius).stream()
+                    .filter(e -> e instanceof LivingEntity && e != player).map(e -> (LivingEntity)e).toList()) {
+                if (target instanceof Player) target.setHealth(Math.min(6.0,target.getHealth()));
+                else target.setHealth(Math.min(6.0,target.getHealth()));
+            }
+            pendingIronBeam.add(player.getUniqueId());
+            player.sendMessage(ChatColor.RED+"SOUL DRAIN! Beam charging — don't let anyone touch you!");
+            player.getWorld().spawnParticle(Particle.END_ROD,center.clone().add(0,16,0),160,3,7,3,.12);
+            Bukkit.getScheduler().runTaskLater(this,()->{
+                UUID uuid=player.getUniqueId();
+                if(!pendingIronBeam.remove(uuid))return;
+                boolean touched=player.getNearbyEntities(1.15,1.15,1.15).stream().anyMatch(e->e instanceof LivingEntity && e!=player);
+                if(touched){player.sendMessage(ChatColor.RED+"SKY BEAM CANCELLED — someone touched you!");return;}
+                startUltimateLoot(player);
+                for(LivingEntity target:player.getNearbyEntities(radius,radius,radius).stream()
+                        .filter(e->e instanceof LivingEntity&&e!=player).map(e->(LivingEntity)e).toList())target.damage(1000,player);
+                finishUltimateLoot(player);
+            },40L);
+            return;
+        }
+        startUltimateLoot(player);
+        List<LivingEntity> targets = player.getNearbyEntities(radius,radius,radius).stream()
                 .filter(e -> e instanceof LivingEntity && e != player)
                 .map(e -> (LivingEntity)e).toList();
         for (LivingEntity target : targets) {
-            if (id.equals("iron_harpoon")) {
-                target.setHealth(Math.min(6.0, target.getHealth()));
-                target.damage(1000.0, player);
-            } else if (id.equals("titan_harpoon")) {
+            if (id.equals("titan_harpoon")) {
                 target.damage(1000.0, player);
             } else {
                 Vector pull = center.toVector().subtract(target.getLocation().toVector()).normalize().multiply(2.5);
@@ -309,12 +331,61 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
         player.getWorld().spawnParticle(Particle.END_ROD, center, 180, radius/3, 4, radius/3, 0.2);
         player.getWorld().playSound(center, Sound.ENTITY_WARDEN_SONIC_BOOM, 2f, 0.55f);
         player.sendMessage(ChatColor.LIGHT_PURPLE + "ULTIMATE ACTIVATED!");
+        finishUltimateLoot(player);
+    }
+
+    private void startUltimateLoot(Player player) {
+        activeUltimates.add(player.getUniqueId());
+        ultimateDrops.put(player.getUniqueId(),new ArrayList<>());
+    }
+
+    private void finishUltimateLoot(Player player) {
+        Bukkit.getScheduler().runTaskLater(this,()->{
+            UUID id=player.getUniqueId();
+            activeUltimates.remove(id);
+            List<ItemStack> drops=ultimateDrops.remove(id);
+            if(drops==null||drops.isEmpty()||!player.isOnline())return;
+            ItemStack box=new ItemStack(Material.SHULKER_BOX);
+            org.bukkit.inventory.meta.BlockStateMeta meta=(org.bukkit.inventory.meta.BlockStateMeta)box.getItemMeta();
+            org.bukkit.block.ShulkerBox state=(org.bukkit.block.ShulkerBox)meta.getBlockState();
+            Map<Integer,ItemStack> overflow=state.getInventory().addItem(drops.toArray(new ItemStack[0]));
+            meta.setBlockState(state);
+            meta.displayName(Component.text(ChatColor.LIGHT_PURPLE+"God Shulker Box"));
+            box.setItemMeta(meta);
+            Map<Integer,ItemStack> leftovers=player.getInventory().addItem(box);
+            leftovers.values().forEach(item->player.getWorld().dropItemNaturally(player.getLocation(),item));
+            overflow.values().forEach(item->player.getInventory().addItem(item).values().forEach(extra->player.getWorld().dropItemNaturally(player.getLocation(),extra)));
+            player.sendMessage(ChatColor.GOLD+"Ultimate loot stored in your God Shulker Box!");
+        },3L);
+    }
+
+    @EventHandler
+    public void onIronBeamInterrupted(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (pendingIronBeam.remove(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED+"SKY BEAM CANCELLED — you were hit!");
+        }
+    }
+
+    @EventHandler
+    public void onIronBeamTouched(PlayerMoveEvent event) {
+        Player player=event.getPlayer();
+        if(!pendingIronBeam.contains(player.getUniqueId()))return;
+        boolean touched=player.getNearbyEntities(1.15,1.15,1.15).stream().anyMatch(e->e instanceof LivingEntity&&e!=player);
+        if(touched&&pendingIronBeam.remove(player.getUniqueId()))player.sendMessage(ChatColor.RED+"SKY BEAM CANCELLED — someone touched you!");
     }
 
     @EventHandler
     public void onUltimateKillLootVacuum(EntityDeathEvent event) {
         Player killer = event.getEntity().getKiller();
-        if (killer == null || !"omega_tapro_god_harpoon".equals(heldWeapon(killer))) return;
+        if (killer == null) return;
+        if (activeUltimates.contains(killer.getUniqueId())) {
+            ultimateDrops.computeIfAbsent(killer.getUniqueId(),k->new ArrayList<>()).addAll(event.getDrops().stream().map(ItemStack::clone).toList());
+            event.getDrops().clear();
+            event.setDroppedExp(0);
+            return;
+        }
+        if (!"omega_tapro_god_harpoon".equals(heldWeapon(killer))) return;
         Location deathLocation = event.getEntity().getLocation();
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (!killer.isOnline()) return;
