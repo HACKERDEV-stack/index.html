@@ -48,7 +48,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
     private final Map<String, Long> cooldowns = new HashMap<>();
     private final Set<UUID> activeFlight = new HashSet<>();
     private final Set<UUID> fallProtection = new HashSet<>();
-    private final Map<UUID, Integer> abilityCycles = new HashMap<>();
+    private final Map<String, Integer> abilityCycles = new HashMap<>();
     private final Set<UUID> wasGrounded = new HashSet<>();
     private final Map<UUID, Long> lastJump = new HashMap<>();
     private final Map<UUID, Integer> jumpCounts = new HashMap<>();
@@ -119,7 +119,7 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         Player player = event.getPlayer();
         String id = heldWeapon(player);
-        if (id == null || id.equals("bloodmoon_vampire_dagger") || id.equals("celestial_phantom_bow")) return;
+        if (id == null) return;
         event.setCancelled(true);
         if (player.isSneaking()) {
             activateFlight(player);
@@ -136,94 +136,65 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
         activateAbility(player, id);
     }
 
-    private void activateAbility(Player player, String id) {
-        Location center = player.getLocation();
-        double radius = id.equals("omega_tapro_god_harpoon") ? 12 : id.equals("omega_god_harpoon") ? 9 : 7;
-        List<LivingEntity> targets = player.getNearbyEntities(radius, radius, radius).stream()
-                .filter(entity -> entity instanceof LivingEntity)
-                .map(entity -> (LivingEntity) entity)
-                .filter(entity -> entity != player)
-                .toList();
-
-        int phase = abilityCycles.merge(player.getUniqueId(), 1, Integer::sum) - 1;
+    private void activateAbility(Player p, String id) {
+        String cycle = p.getUniqueId() + ":" + id;
+        int phase = abilityCycles.merge(cycle, 1, Integer::sum) - 1;
+        Location at = p.getLocation();
         switch (id) {
-            case "iron_harpoon" -> {
-                if (phase % 2 == 0) {
-                    for (LivingEntity target : targets) { Vector pull = player.getLocation().toVector().subtract(target.getLocation().toVector()).normalize().multiply(1.5); pull.setY(0.4); target.setVelocity(pull); target.damage(4, player); }
-                } else {
-                    for (LivingEntity target : targets) target.setHealth(Math.min(6.0, target.getHealth()));
-                    player.getWorld().spawnParticle(Particle.END_ROD, center.clone().add(0, 12, 0), 80, 3, 6, 3, 0.1);
-                }
-                player.getWorld().spawnParticle(Particle.CRIT, center.clone().add(center.getDirection().multiply(2)), 35, 0.7, 0.7, 0.7, 0.15);
-            }
-            case "titan_harpoon" -> {
-                if (phase % 3 == 0) { for (LivingEntity target : targets) { Vector pull = player.getLocation().toVector().subtract(target.getLocation().toVector()).normalize().multiply(2.4); pull.setY(0.6); target.setVelocity(pull); } }
-                else if (phase % 3 == 1) { for (LivingEntity target : targets) target.damage(8, player); player.getWorld().spawnParticle(Particle.CRIT, center, 100, 5, 2, 5, 0.2); }
-                else { for (LivingEntity target : targets) { target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 10)); target.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 100, 128)); } }
-                player.getWorld().spawnParticle(Particle.CRIT, center, 60, 3, 1, 3, 0.2);
-            }
-            case "earthshaker_titan_gauntlet" -> {
-                for (LivingEntity target : targets) {
-                    target.damage(id.equals("titan_harpoon") ? 7 : 9, player);
-                    Vector push = target.getLocation().toVector().subtract(player.getLocation().toVector()).normalize().multiply(1.25);
-                    push.setY(0.65);
-                    target.setVelocity(push);
-                }
-                player.getWorld().spawnParticle(Particle.EXPLOSION, center, 2);
-                player.getWorld().playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.2f, 0.8f);
-            }
-            case "abyssal_void_scythe" -> {
-                if (phase % 2 == 1 && !targets.isEmpty()) { LivingEntity t = targets.get(0); player.teleport(t.getLocation().add(t.getLocation().getDirection().multiply(-1))); t.damage(16, player); }
-                for (LivingEntity target : targets) {
-                    target.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 80, 1));
-                    target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 100, 1));
-                }
-                player.getWorld().spawnParticle(Particle.PORTAL, center, 90, 3, 1, 3, 0.5);
-            }
-            case "solar_flare_greatsword" -> {
-                if (phase % 2 == 0) { for (LivingEntity target : targets) target.damage(10, player); player.getWorld().spawnParticle(Particle.FLAME, center.clone().add(center.getDirection().multiply(8)), 100, 2, 2, 2, 0.1); }
-                for (LivingEntity target : targets) {
-                    target.setFireTicks(100);
-                    target.damage(5, player);
-                }
-                player.getWorld().spawnParticle(Particle.FLAME, center, 100, 3, 1, 3, 0.08);
-                player.getWorld().playSound(center, Sound.ITEM_FIRECHARGE_USE, 1, 0.7f);
-            }
-            case "stormbringer_warhammer" -> {
-                if (phase % 2 == 1) { for (LivingEntity target : targets) target.setVelocity(new Vector(0, 2.2, 0)); }
-                for (LivingEntity target : targets) {
-                    target.getWorld().strikeLightningEffect(target.getLocation());
-                    target.damage(6, player);
-                }
-                player.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, center, 65, 3, 1.5, 3, 0.2);
-            }
-            case "frostborn_frostblade" -> {
-                if (phase % 2 == 1) for (LivingEntity target : targets) target.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 100, 128));
-                for (LivingEntity target : targets) {
-                    target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 4));
-                    target.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 80, 0));
-                }
-                player.getWorld().spawnParticle(Particle.SNOWFLAKE, center, 100, 3, 1, 3, 0.1);
-                player.getWorld().playSound(center, Sound.BLOCK_GLASS_BREAK, 1, 0.7f);
-            }
-            case "bloodmoon_vampire_dagger" -> { for (LivingEntity target : targets) target.damage(8, player); player.setHealth(Math.min(player.getMaxHealth(), player.getHealth() + 6)); }
-            case "celestial_phantom_bow" -> { player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 60, 0)); player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 60, 4)); }
-            case "omega_god_harpoon", "omega_tapro_god_harpoon" -> {
-                player.setAllowFlight(true); player.setFlying(true);
-                double damage = id.equals("omega_tapro_god_harpoon") ? 14 : 10;
-                for (LivingEntity target : targets) {
-                    target.damage(damage, player);
-                    Vector launch = target.getLocation().toVector().subtract(player.getLocation().toVector()).normalize().multiply(1.6);
-                    launch.setY(1.0);
-                    target.setVelocity(launch);
-                    target.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 100, 0));
-                }
-                player.getWorld().spawnParticle(Particle.END_ROD, center, 120, radius / 2, 1.5, radius / 2, 0.15);
-                player.getWorld().playSound(center, Sound.ENTITY_WARDEN_SONIC_BOOM, 1, 0.8f);
-            }
+            case "iron_harpoon" -> { if (phase % 2 == 0) pullAndHit(p, 9, 5); else soulDrain(p, 9); }
+            case "titan_harpoon" -> { if (phase % 3 == 0) pullAndHit(p, 30, 6); else if (phase % 3 == 1) multiHit(p, 30, 5, 7); else chainFreeze(p, 18, 100); }
+            case "abyssal_void_scythe" -> { if (phase % 2 == 0) beamSlash(p, 20, 12, Particle.PORTAL); else backstab(p); }
+            case "solar_flare_greatsword" -> { if (phase % 2 == 0) beamSlash(p, 28, 10, Particle.FLAME); else magmaRing(p); }
+            case "stormbringer_warhammer" -> { if (phase % 2 == 0) lightning(p, 10); else tornado(p); }
+            case "frostborn_frostblade" -> { if (phase % 2 == 0) chainFreeze(p, 15, 100); else iceBarrage(p); }
+            case "bloodmoon_vampire_dagger" -> { if (phase % 2 == 0) bloodDash(p); else bloodEclipse(p); }
+            case "celestial_phantom_bow" -> { if (phase % 2 == 0) starfall(p); else phantom(p); }
+            case "earthshaker_titan_gauntlet" -> { if (phase % 2 == 0) meteor(p); else gravity(p); }
+            case "omega_god_harpoon" -> { if (phase % 2 == 0) omni(p); else singularity(p); }
+            case "omega_tapro_god_harpoon" -> shockwave(p, 12, 14);
         }
-        player.sendActionBar(Component.text(ChatColor.AQUA + "Ability used! " + ChatColor.GRAY + "Cooldown started."));
+        p.sendActionBar(Component.text(ChatColor.AQUA + "Ability " + (phase + 1) + " activated"));
     }
+
+    private List<LivingEntity> foes(Player p, double r) {
+        return p.getNearbyEntities(r,r,r).stream().filter(e -> e instanceof LivingEntity && e != p).map(e -> (LivingEntity)e).toList();
+    }
+    private void pullAndHit(Player p,double r,double damage) {
+        for(LivingEntity t:foes(p,r)){Vector v=p.getLocation().toVector().subtract(t.getLocation().toVector()).normalize().multiply(1.8).setY(.45);t.setVelocity(v);t.damage(damage,p);}
+        p.getWorld().spawnParticle(Particle.CRIT,p.getLocation(),55,2,1,2,.15);
+    }
+    private void soulDrain(Player p,double r) {
+        for(LivingEntity t:foes(p,r)){t.setHealth(Math.min(6,t.getHealth()));t.addPotionEffect(new PotionEffect(PotionEffectType.WITHER,60,1));}
+        p.getWorld().spawnParticle(Particle.END_ROD,p.getLocation().add(0,12,0),100,3,6,3,.1);
+    }
+    private void multiHit(Player p,double r,int count,double damage) {
+        List<LivingEntity> ts=foes(p,r);for(int i=0;i<Math.min(count,ts.size());i++){LivingEntity t=ts.get(i);t.damage(damage,p);t.getWorld().spawnParticle(Particle.CRIT,t.getLocation(),12,.3,.3,.3,.1);}
+    }
+    private void chainFreeze(Player p,double r,int ticks) {
+        for(LivingEntity t:foes(p,r)){t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,ticks,10));t.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST,ticks,128));t.setVelocity(new Vector(0,0,0));t.getWorld().spawnParticle(Particle.CRIMSON_SPORE,t.getLocation().add(0,1,0),35,.5,.8,.5,.02);}
+    }
+    private void beamSlash(Player p,double range,double damage,Particle particle) {
+        Location eye=p.getEyeLocation();Vector dir=eye.getDirection().normalize();
+        for(int i=1;i<=range;i++){Location q=eye.clone().add(dir.clone().multiply(i));p.getWorld().spawnParticle(particle,q,7,.15,.15,.15,.02);
+            for(LivingEntity t:q.getWorld().getNearbyEntities(q,1.3,1.3,1.3).stream().filter(e->e instanceof LivingEntity&&e!=p).map(e->(LivingEntity)e).toList())t.damage(damage,p);}
+    }
+    private void backstab(Player p) {
+        LivingEntity t=foes(p,18).stream().findFirst().orElse(null);if(t==null)return;
+        Location behind=t.getLocation().subtract(t.getLocation().getDirection().normalize().multiply(1.5));p.teleport(behind);t.damage(16,p);
+    }
+    private void magmaRing(Player p) {for(LivingEntity t:foes(p,12)){t.setFireTicks(140);t.damage(8,p);t.setVelocity(t.getLocation().toVector().subtract(p.getLocation().toVector()).normalize().multiply(1.7).setY(.7));}p.getWorld().spawnParticle(Particle.FLAME,p.getLocation(),140,6,.4,6,.08);}
+    private void lightning(Player p,int n) {List<LivingEntity> ts=foes(p,12);for(int i=0;i<Math.min(n,ts.size());i++){LivingEntity t=ts.get(i);t.getWorld().strikeLightningEffect(t.getLocation());t.damage(9,p);}}
+    private void tornado(Player p) {for(LivingEntity t:foes(p,15)){t.setVelocity(new Vector(0,2.2,0));t.damage(6,p);}p.getWorld().spawnParticle(Particle.CLOUD,p.getLocation(),120,4,2,4,.2);}
+    private void iceBarrage(Player p) {multiHit(p,18,15,7);for(LivingEntity t:foes(p,18))t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,100,3));p.getWorld().spawnParticle(Particle.SNOWFLAKE,p.getLocation(),100,4,2,4,.1);}
+    private void bloodDash(Player p) {Vector d=p.getLocation().getDirection().normalize();for(int i=0;i<6;i++){Location l=p.getLocation().add(d.clone().multiply(1.1));p.teleport(l);for(LivingEntity t:foes(p,2)){double heal=Math.min(6,t.getHealth())*.5;t.damage(8,p);p.setHealth(Math.min(p.getMaxHealth(),p.getHealth()+heal));}}}
+    private void bloodEclipse(Player p) {for(LivingEntity t:foes(p,12)){double drain=Math.min(5,t.getHealth());t.damage(drain,p);t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,100,8));p.setHealth(Math.min(p.getMaxHealth()+10,p.getHealth()+drain));}p.getWorld().spawnParticle(Particle.DRIPPING_LAVA,p.getLocation(),100,5,2,5,.02);}
+    private void starfall(Player p) {List<LivingEntity> ts=foes(p,30);if(ts.isEmpty())return;for(int i=0;i<15;i++){LivingEntity t=ts.get(i%ts.size());Location spawn=t.getLocation().clone().add((Math.random()-.5)*6,18,(Math.random()-.5)*6);Vector v=t.getEyeLocation().toVector().subtract(spawn.toVector()).normalize().multiply(2);org.bukkit.entity.Arrow ar=p.getWorld().spawnArrow(spawn,v,2f,0);ar.setShooter(p);ar.setDamage(6);}}
+    private void phantom(Player p) {p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY,60,0));p.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE,60,10));}
+    private void meteor(Player p) {Location q=p.getEyeLocation().add(p.getLocation().getDirection().normalize().multiply(10));p.getWorld().createExplosion(q,2.5f,false,false,p);for(LivingEntity t:foes(p,18))t.damage(14,p);}
+    private void gravity(Player p) {for(LivingEntity t:foes(p,20)){t.setVelocity(new Vector(0,-2.5,0));t.damage(12,p);}p.getWorld().spawnParticle(Particle.EXPLOSION,p.getLocation(),4);}
+    private void omni(Player p) {pullAndHit(p,25,5);multiHit(p,25,5,8);beamSlash(p,20,9,Particle.FLAME);chainFreeze(p,20,60);starfall(p);}
+    private void singularity(Player p) {for(LivingEntity t:foes(p,35)){t.setVelocity(p.getLocation().toVector().subtract(t.getLocation().toVector()).normalize().multiply(2.2));t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,100,8));t.getWorld().strikeLightningEffect(t.getLocation());t.damage(16,p);}p.getWorld().createExplosion(p.getLocation(),3,false,false,p);}
+    private void shockwave(Player p,double r,double damage) {for(LivingEntity t:foes(p,r)){t.damage(damage,p);t.setVelocity(t.getLocation().toVector().subtract(p.getLocation().toVector()).normalize().multiply(1.8).setY(1));}p.getWorld().spawnParticle(Particle.END_ROD,p.getLocation(),100,5,2,5,.1);}
 
 
     private void activateFlight(Player player) {
