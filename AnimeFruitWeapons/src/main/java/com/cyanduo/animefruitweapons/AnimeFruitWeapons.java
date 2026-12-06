@@ -69,6 +69,18 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
             return true;
         });
         if (getCommand("giveweapon") != null) getCommand("giveweapon").setExecutor((sender, command, label, args) -> giveWeaponCommand(sender, args));
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                boolean god = "omega_god_harpoon".equals(heldWeapon(online));
+                if (god && online.getGameMode() != org.bukkit.GameMode.CREATIVE && online.getGameMode() != org.bukkit.GameMode.SPECTATOR) {
+                    online.setAllowFlight(true);
+                    fallProtection.add(online.getUniqueId());
+                } else if (!god && !activeFlight.contains(online.getUniqueId()) && online.getGameMode() != org.bukkit.GameMode.CREATIVE && online.getGameMode() != org.bukkit.GameMode.SPECTATOR) {
+                    online.setAllowFlight(false);
+                    if (online.isOnGround()) fallProtection.remove(online.getUniqueId());
+                }
+            }
+        }, 1L, 10L);
         getLogger().info("AnimeFruitWeapons enabled with " + weapons.size() + " weapon definitions.");
     }
 
@@ -326,6 +338,15 @@ public final class AnimeFruitWeapons extends JavaPlugin implements Listener {
                 killer.playSound(killer.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.4f);
             }
         }, 1L);
+    }
+
+    @EventHandler
+    public void onScytheSoulHarvest(EntityDeathEvent event) {
+        Player killer = event.getEntity().getKiller();
+        if (killer == null || !"abyssal_void_scythe".equals(heldWeapon(killer))) return;
+        killer.setHealth(Math.min(killer.getMaxHealth(), killer.getHealth() + 6.0));
+        killer.getWorld().spawnParticle(Particle.SOUL, killer.getLocation().add(0,1,0), 30, .5,.6,.5,.05);
+        killer.playSound(killer.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, .8f, 1.4f);
     }
 
     @EventHandler
